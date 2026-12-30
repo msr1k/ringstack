@@ -10,4 +10,3 @@ repository = "https://github.com/msr1k/ringstack"
 documentation = "https://docs.rs/ringstack"
 keywords = ["ringbuffer", "stack", "circular-buffer", "history"]
 categories = ["data-structures"]
-readme = "README.md"
