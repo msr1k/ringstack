@@ -1,57 +1,51 @@
 # ringstack
 
-## ringstack
+`RingStack<T, N>` keeps the last N values in a fixed-capacity stack.
+Pushing onto a full stack drops the oldest value. Index 0 always refers
+to the newest value when the stack is nonempty.
 
-[RingStack] is a tiny stack implementation which uses circular buffer.
-
-Since [RingStack] is constructed upon a circular buffer,
-the oldest item automatically dropped as you [push][RingStack::push()]
-when the number of items has already reached its limit.
-(Thus [len][RingStack::len()] method saturate with that number of limit.)
-
-And it supports [RingStack::iter()] method which returns `Iterator<&T>`.
-It provides items one by one with historical order, latest to oldest.
-([RingStack::iter_mut()] method is also available)
-
-Though [RingStack] currently uses [Vec] as its internals,
-once it allocates at the timing of [new][RingStack::new()]
-then additional allocation never happends.
-
-### Examples
+## Example
 
 ```rust
 use ringstack::RingStack;
 
-let mut s = RingStack::<i32, 3>::new();
-assert_eq!(s.peek(), None);
-
-s.push(1);
-s.push(2);
-assert_eq!(s.len(), 2);
-assert_eq!(s.peek(), Some(&2));
-assert_eq!(s.pop(), Some(2));
-assert_eq!(s[0], 1);
-assert_eq!(s.get(0), Some(&1));
-assert_eq!(s.get(1), None);
-
-s.push(3);
-s.push(4);
-let v: Vec<i32> = s.iter().map(|e| e.clone()).collect();
-assert_eq!(v, vec![4, 3, 1]);
-
-s.push(5);
-let v: Vec<i32> = s.iter().map(|e| e.clone()).collect();
-assert_eq!(v, vec![5, 4, 3]);
-
-assert_eq!(s.pop(), Some(5));
-assert_eq!(s.pop(), Some(4));
-assert_eq!(s.pop(), Some(3));
-assert_eq!(s.pop(), None);
+let mut history = RingStack::<&str, 3>::new();
+for value in ["A", "B", "C", "D"] {
+    history.push(value);
+}
+assert_eq!(history.len(), 3);
+assert_eq!(history[0], "D");
+assert_eq!(history[1], "C");
+assert_eq!(history[2], "B");
+assert_eq!(history.get(3), None);
+assert_eq!(history.pop(), Some("D"));
+assert_eq!(history.peek(), Some(&"C"));
+assert!(history.iter().copied().eq(["C", "B"]));
 ```
 
+Use `pop()` to undo the latest edit or `get(10)` to read a state from
+ten frames ago. Both `iter()` and `iter_mut()` visit values newest first.
+With a `VecDeque`, you would check the limit and call `pop_back()` before
+`push_front()` when full. `RingStack` enforces the limit on every push.
 
+## Capacity and cost
+
+- `new()` initializes N slots in a heap-backed buffer in O(N) time.
+  At capacity zero, pushes immediately drop their inputs and the stack stays empty.
+- `push()`, `pop()`, `peek()`, `get()` and indexing take O(1) time,
+  excluding the cost of dropping a value. Pushes and pops never reallocate
+  the buffer. Cloning the stack creates a separate buffer.
+- Iterating over all stored values takes O(len) time.
+- `get(i)` returns `None` when `i >= len()`. Indexing with `[i]` then panics.
+
+Requires Rust 1.57 or later. No external dependencies.
 
 ## Changelog
+
+### 0.3.1
+
+- Keep zero-capacity stacks empty across all operations.
+- Add `is_empty()` and `Default` without requiring `T: Default`.
 
 ### 0.3.0 (2025/03/18)
 
