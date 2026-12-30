@@ -94,19 +94,28 @@ fn drops_each_value_once() {
     }
 
     // Each counter follows one value, even when a later push reuses its slot.
-    let counts = [Cell::new(0), Cell::new(0), Cell::new(0), Cell::new(0)];
+    let drop_counts = [Cell::new(0), Cell::new(0), Cell::new(0), Cell::new(0)];
+    let [first, second, third, fourth] = &drop_counts;
     let mut stack = RingStack::<Value<'_>, 2>::default();
-    for count in &counts[..3] {
-        stack.push(Value(count));
-    }
-    // Eviction drops the oldest value immediately. A pop transfers ownership to the caller.
-    assert_eq!(counts[0].get(), 1);
+    stack.push(Value(first));
+    stack.push(Value(second));
+    assert_eq!(first.get(), 0);
+
+    // Both slots are full. The third push overwrites the first value,
+    // so its Drop implementation increments the first counter from 0 to 1.
+    stack.push(Value(third));
+    assert_eq!(first.get(), 1);
+    assert_eq!(second.get(), 0);
+    assert_eq!(third.get(), 0);
+
+    // A pop transfers ownership to the caller.
     let newest = stack.pop().unwrap();
-    assert_eq!(counts[2].get(), 0);
+    assert_eq!(third.get(), 0);
     drop(newest);
+    assert_eq!(third.get(), 1);
     drop(stack.pop());
     assert!(stack.is_empty());
-    stack.push(Value(&counts[3]));
+    stack.push(Value(fourth));
     drop(stack);
-    assert!(counts.iter().all(|count| count.get() == 1));
+    assert!(drop_counts.iter().all(|count| count.get() == 1));
 }
