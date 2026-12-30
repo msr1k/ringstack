@@ -14,36 +14,70 @@ fn zero_capacity_stays_empty() {
     assert_eq!(stack.iter_mut().next(), None);
 }
 
-// Replay the same operations on a capacity-N stack and a bounded VecDeque.
-// true pushes the step number, false pops. Check both histories after each
-// step so a later push cannot hide an earlier mismatch.
-fn compare<I: Iterator<Item = bool>, const N: usize>(operations: I) {
-    let mut stack = RingStack::<i32, N>::default();
-    // Keep the newest value at the front so truncation evicts the oldest.
+#[derive(Clone, Copy, Debug)]
+enum Operation {
+    Push(i32),
+    Pop,
+}
+
+fn compare_with_deque<const CAPACITY: usize>(operations: &[Operation]) {
+    let mut stack = RingStack::<i32, CAPACITY>::default();
     let mut expected = VecDeque::new();
-    for (step, push) in operations.enumerate() {
-        if push {
-            stack.push(step as i32);
-            expected.push_front(step as i32);
-            expected.truncate(N);
-        } else {
-            assert_eq!(stack.pop(), expected.pop_front());
+
+    for (step, &operation) in operations.iter().enumerate() {
+        match operation {
+            Operation::Push(value) => {
+                stack.push(value);
+
+                // Model the stack with the newest value at the front.
+                // At capacity 2, pushing 30 onto [20, 10] drops 10 and leaves [30, 20].
+                expected.push_front(value);
+                if expected.len() > CAPACITY {
+                    expected.pop_back();
+                }
+            }
+            Operation::Pop => {
+                assert_eq!(
+                    stack.pop(),
+                    expected.pop_front(),
+                    "capacity {}, step {}",
+                    CAPACITY,
+                    step
+                );
+            }
         }
+
+        // Check immediately so a later push cannot hide a mismatch.
         assert_eq!(stack.len(), expected.len());
         assert_eq!(stack.is_empty(), expected.is_empty());
         assert_eq!(stack.peek(), expected.front());
-        assert!(stack.iter().eq(expected.iter()));
-        // Include N to check the first invalid index even when the stack is full.
-        for i in 0..=N {
-            assert_eq!(stack.get(i), expected.get(i));
+        assert!(
+            stack.iter().eq(expected.iter()),
+            "capacity {}, step {}, after {:?}: expected {:?}, got {:?}",
+            CAPACITY,
+            step,
+            operation,
+            expected,
+            stack.iter().collect::<Vec<_>>()
+        );
+
+        // Include the first out-of-bounds index even when the stack is full.
+        for index in 0..=CAPACITY {
+            assert_eq!(stack.get(index), expected.get(index));
         }
-        // Position-specific increments expose an iter_mut() that visits slots out of order.
-        for (i, value) in stack.iter_mut().enumerate() {
-            *value += i as i32 + 1;
+
+        // Add 1 to the newest value, 2 to the next, and so on.
+        // [30, 20] must become [31, 22]. Reversed traversal would give [32, 21].
+        for (index, value) in stack.iter_mut().enumerate() {
+            *value += index as i32 + 1;
         }
-        for (i, value) in expected.iter_mut().enumerate() {
-            *value += i as i32 + 1;
-            assert_eq!(stack[i], *value);
+        for index in 0..expected.len() {
+            expected[index] += index as i32 + 1;
+            assert_eq!(
+                stack[index], expected[index],
+                "capacity {}, step {}, index {} after iter_mut",
+                CAPACITY, step, index
+            );
         }
         assert!(stack.iter().eq(expected.iter()));
     }
@@ -51,14 +85,23 @@ fn compare<I: Iterator<Item = bool>, const N: usize>(operations: I) {
 
 #[test]
 fn matches_bounded_deque() {
-    // One bit per operation gives all 2^12 histories, including repeated empty pops.
+    // Each bit selects one operation. Try all 2^12 histories, including 12 empty pops.
     const STEPS: usize = 12;
     for bits in 0..(1 << STEPS) {
-        let ops = (0..STEPS).map(|i| bits & (1 << i) != 0);
-        compare::<_, 1>(ops.clone());
-        compare::<_, 2>(ops.clone());
-        compare::<_, 3>(ops.clone());
-        compare::<_, 5>(ops);
+        let operations: Vec<_> = (0..STEPS)
+            .map(|step| {
+                if bits & (1 << step) != 0 {
+                    Operation::Push(step as i32)
+                } else {
+                    Operation::Pop
+                }
+            })
+            .collect();
+
+        compare_with_deque::<1>(&operations);
+        compare_with_deque::<2>(&operations);
+        compare_with_deque::<3>(&operations);
+        compare_with_deque::<5>(&operations);
     }
 }
 
@@ -74,13 +117,19 @@ fn matches_bounded_deque_over_many_wraps() {
     const MULTIPLIER: u32 = 1_664_525;
     const INCREMENT: u32 = 1_013_904_223;
     let mut state = 17u32; // Arbitrary fixed seed so failures are reproducible.
-    let operations = (0..STEPS).map(|_| {
-        state = state.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT);
-        // Use the high bit for push/pop. The low bit alternates on every step
-        // because both constants are odd, so it would never fill the stack.
-        state >> (u32::BITS - 1) == 1
-    });
-    compare::<_, CAPACITY>(operations);
+    let operations: Vec<_> = (0..STEPS)
+        .map(|step| {
+            state = state.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT);
+            // Use the high bit for push/pop. The low bit alternates on every step
+            // because both constants are odd, so it would never fill the stack.
+            if state >> (u32::BITS - 1) == 1 {
+                Operation::Push(step as i32)
+            } else {
+                Operation::Pop
+            }
+        })
+        .collect();
+    compare_with_deque::<CAPACITY>(&operations);
 }
 
 #[test]
