@@ -1,15 +1,13 @@
 [package]
 name = "ringstack"
-version = "0.3.0"
+version = "0.3.1"
+rust-version = "1.57"
 edition = "2021"
 authors = ["msr1k <msr0210@gmail.com>"]
 license = "MIT"
-description = "A very simple circular buffered stack implementation."
+description = "A fixed-capacity stack that keeps the newest values and evicts the oldest."
 repository = "https://github.com/msr1k/ringstack"
 documentation = "https://docs.rs/ringstack"
-keyword = ["ringbuffer", "stack"]
+keywords = ["ringbuffer", "stack", "circular-buffer", "history"]
+categories = ["data-structures"]
 readme = "README.md"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
-[dependencies]

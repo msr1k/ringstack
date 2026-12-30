@@ -2,8 +2,12 @@
 
 {{readme}}
 
-
 ## Changelog
+
+### 0.3.1
+
+- Keep zero-capacity stacks empty across all operations.
+- Add `is_empty()` and `Default` without requiring `T: Default`.
 
 ### 0.3.0 (2025/03/18)
 
