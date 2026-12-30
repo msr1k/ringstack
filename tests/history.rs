@@ -14,11 +14,14 @@ fn zero_capacity_stays_empty() {
     assert_eq!(stack.iter_mut().next(), None);
 }
 
-fn compare<I: Iterator<Item = bool>, const N: usize>(pushes: I) {
+// Replay the same operations on a capacity-N stack and a bounded VecDeque.
+// true pushes the step number, false pops. Check both histories after each
+// step so a later push cannot hide an earlier mismatch.
+fn compare<I: Iterator<Item = bool>, const N: usize>(operations: I) {
     let mut stack = RingStack::<i32, N>::default();
     // Keep the newest value at the front so truncation evicts the oldest.
     let mut expected = VecDeque::new();
-    for (step, push) in pushes.enumerate() {
+    for (step, push) in operations.enumerate() {
         if push {
             stack.push(step as i32);
             expected.push_front(step as i32);
@@ -30,6 +33,7 @@ fn compare<I: Iterator<Item = bool>, const N: usize>(pushes: I) {
         assert_eq!(stack.is_empty(), expected.is_empty());
         assert_eq!(stack.peek(), expected.front());
         assert!(stack.iter().eq(expected.iter()));
+        // Include N to check the first invalid index even when the stack is full.
         for i in 0..=N {
             assert_eq!(stack.get(i), expected.get(i));
         }
@@ -47,21 +51,36 @@ fn compare<I: Iterator<Item = bool>, const N: usize>(pushes: I) {
 
 #[test]
 fn matches_bounded_deque() {
-    // Each 12-bit pattern encodes one of 2^12 histories, with 1 for push and 0 for pop.
-    for bits in 0..4096 {
-        let ops = (0..12).map(|i| bits & (1 << i) != 0);
+    // One bit per operation gives all 2^12 histories, including repeated empty pops.
+    const STEPS: usize = 12;
+    for bits in 0..(1 << STEPS) {
+        let ops = (0..STEPS).map(|i| bits & (1 << i) != 0);
         compare::<_, 1>(ops.clone());
         compare::<_, 2>(ops.clone());
         compare::<_, 3>(ops.clone());
         compare::<_, 5>(ops);
     }
+}
 
-    // A fixed seed makes failures reproducible across many wraps of a larger buffer.
-    let mut seed = 17u32;
-    compare::<_, 31>((0..10000).map(|_| {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        seed >> 31 == 1
-    }));
+#[test]
+fn matches_bounded_deque_over_many_wraps() {
+    // Use a larger, non-power-of-two capacity and a repeatable 10,000-step history.
+    const CAPACITY: usize = 31;
+    const STEPS: usize = 10_000;
+
+    // Numerical Recipes in C, section 7.1, gives these constants for a
+    // linear congruential generator. Wrapping u32 arithmetic computes
+    // (state * multiplier + increment) modulo 2^32 without a random-number crate.
+    const MULTIPLIER: u32 = 1_664_525;
+    const INCREMENT: u32 = 1_013_904_223;
+    let mut state = 17u32; // Arbitrary fixed seed so failures are reproducible.
+    let operations = (0..STEPS).map(|_| {
+        state = state.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT);
+        // Use the high bit for push/pop. The low bit alternates on every step
+        // because both constants are odd, so it would never fill the stack.
+        state >> (u32::BITS - 1) == 1
+    });
+    compare::<_, CAPACITY>(operations);
 }
 
 #[test]
