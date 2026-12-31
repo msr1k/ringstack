@@ -1,20 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- Added `capacity()`, `is_full()`, `clear()`, `get_mut()` and `peek_mut()`.
+### Breaking change
+
+`push(value)` now returns `Option<T>`. It returns `None` when there is room,
+`Some(oldest)` when full, and `Some(value)` at zero capacity.
+
+Calls like `stack.push(value);` still work. If a closure must return `()`,
+change `for_each(|v| stack.push(v))` to `for_each(|v| { stack.push(v); })`.
+
+### Added
+
+- Added `capacity()`, `is_full()`, `clear()`, `get_mut()`, `peek_mut()` and `oldest()`.
 - `for` loops now visit values newest first by shared reference, by mutable
   reference or by value.
 - `iter()` and `iter_mut()` support reverse traversal, report the exact
   remaining length and stay exhausted after returning `None`.
-- Added `oldest()`, `FromIterator` and `Extend`. Stacks now support
-  `PartialEq` and `Eq` based on the stored history.
-
-- **Breaking change.** `push(value)` now returns `Option<T>`. It returns
-  `None` when there is room, `Some(oldest)` when full, and `Some(value)`
-  at zero capacity. Calls like `stack.push(value);` still work.
-  If a closure must return `()`, change `for_each(|v| stack.push(v))`
-  to `for_each(|v| { stack.push(v); })`.
+- `FromIterator` and `Extend` push values in input order.
+- `PartialEq` and `Eq` compare stored values in history order.
 
 ## 0.3.1
 
