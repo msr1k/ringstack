@@ -28,12 +28,17 @@ fn zero_capacity_stays_empty() {
     // Even the first peek used to panic because there was no slot at index 0.
     let mut stack = RingStack::<i32, 0>::new();
     assert_eq!(stack.peek(), None);
+    stack.clear();
+    assert_eq!(stack.peek_mut(), None);
+    assert_eq!(stack.get_mut(usize::MAX), None);
     stack.push(42);
     assert_eq!(stack.len(), 0);
     assert_eq!(stack.get(0), None);
     assert_eq!(stack.pop(), None);
     assert_eq!(stack.iter().next(), None);
     assert_eq!(stack.iter_mut().next(), None);
+    assert!(stack.is_full());
+    assert_eq!(stack.into_iter().next_back(), None);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -77,6 +82,8 @@ fn compare_with_deque<const CAPACITY: usize>(operations: &[Operation]) {
         }
 
         // Check immediately so a later push cannot hide a mismatch.
+        assert_eq!(stack.capacity(), CAPACITY);
+        assert_eq!(stack.is_full(), expected.len() == CAPACITY);
         assert_eq!(stack.len(), expected.len());
         assert_eq!(stack.is_empty(), expected.is_empty());
         assert_eq!(stack.peek(), expected.front());
@@ -96,6 +103,7 @@ fn compare_with_deque<const CAPACITY: usize>(operations: &[Operation]) {
         // Include the first out-of-bounds index even when the stack is full.
         for index in 0..=CAPACITY {
             assert_eq!(stack.get(index), expected.get(index));
+            assert_eq!(stack.get_mut(index), expected.get_mut(index));
         }
 
         // Add 1 to the newest value, 2 to the next, and so on.
@@ -240,6 +248,17 @@ fn both_ends_share_the_remaining_wrapped_history() {
         assert_eq!(iter.next(), None);
     }
     assert!(stack.iter().copied().eq([3, 25, 14, 6]));
+
+    let mut iter = stack.into_iter();
+    assert_fused(&iter);
+    assert_eq!(iter.next_back(), Some(6));
+    assert_eq!(iter.next(), Some(3));
+    assert_eq!(iter.len(), 2);
+    assert_eq!(iter.next_back(), Some(14));
+    assert_eq!(iter.next(), Some(25));
+    assert_eq!(iter.len(), 0);
+    assert_eq!(iter.next(), None);
+    assert_eq!(iter.next_back(), None);
 }
 
 #[test]
@@ -263,4 +282,59 @@ fn collect_and_extend_compare_by_history() {
     assert_eq!(empty, RingStack::new());
     assert_eq!(empty.iter().len(), 0);
     assert_eq!(empty.iter_mut().next_back(), None);
+}
+
+#[test]
+fn wrapped_history_supports_mutation_and_for_loops() {
+    let mut stack: RingStack<_, 3> = (1..=4).collect();
+    *stack.peek_mut().unwrap() = 40;
+    *stack.get_mut(2).unwrap() = 20;
+    stack[1] = 30;
+    assert_eq!(stack.get_mut(usize::MAX), None);
+
+    let mut values = Vec::new();
+    for &value in &stack {
+        values.push(value);
+    }
+    assert_eq!(values, [40, 30, 20]);
+
+    let mut sum = 0;
+    for value in &mut stack {
+        sum += *value;
+        *value = sum;
+    }
+    values.clear();
+    for value in stack {
+        values.push(value);
+    }
+    assert_eq!(values, [40, 70, 90]);
+}
+
+#[test]
+fn clear_and_partial_owned_iteration_drop_remaining_values() {
+    use std::cell::Cell;
+    struct CountDrop<'a>(&'a Cell<usize>);
+    impl Drop for CountDrop<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    let drops = Cell::new(0);
+    let mut stack: RingStack<_, 3> = (0..4).map(|_| CountDrop(&drops)).collect();
+    assert_eq!(drops.get(), 1);
+    stack.clear();
+    stack.clear();
+    assert_eq!(drops.get(), 4);
+    assert!(stack.is_empty());
+    assert!(!stack.is_full());
+    assert_eq!(stack.capacity(), 3);
+
+    stack.extend((0..3).map(|_| CountDrop(&drops)));
+    let mut iter = stack.into_iter();
+    let newest = iter.next().unwrap();
+    drop(iter);
+    assert_eq!(drops.get(), 6);
+    drop(newest);
+    assert_eq!(drops.get(), 7);
 }

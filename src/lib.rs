@@ -56,9 +56,24 @@ impl<T, const N: usize> RingStack<T, N> {
         Some(value)
     }
 
+    /// Drops all stored values, retaining the buffer for reuse.
+    pub fn clear(&mut self) {
+        while self.pop().is_some() {}
+    }
+
     /// Borrows the newest value, or returns `None` if the stack is empty.
     pub fn peek(&self) -> Option<&T> {
         self.get(0)
+    }
+
+    /// Mutably borrows the newest value, or returns `None` if the stack is empty.
+    pub fn peek_mut(&mut self) -> Option<&mut T> {
+        self.get_mut(0)
+    }
+
+    /// Returns the maximum number of values the stack can hold.
+    pub const fn capacity(&self) -> usize {
+        N
     }
 
     /// Returns the number of stored values, at most `N`.
@@ -69,6 +84,13 @@ impl<T, const N: usize> RingStack<T, N> {
     /// Returns `true` if the stack holds no values.
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    /// Returns `true` if the stack holds `N` values.
+    ///
+    /// A zero-capacity stack is both empty and full.
+    pub fn is_full(&self) -> bool {
+        self.len == N
     }
 
     fn physical_index(&self, index: usize) -> Option<usize> {
@@ -83,6 +105,14 @@ impl<T, const N: usize> RingStack<T, N> {
     /// Returns `None` when `index >= self.len()`.
     pub fn get(&self, index: usize) -> Option<&T> {
         self.buffer[self.physical_index(index)?].as_ref()
+    }
+
+    /// Mutably borrows the value `index` positions back from the newest value.
+    ///
+    /// Returns `None` when `index >= self.len()`.
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut T> {
+        let slot = self.physical_index(index)?;
+        self.buffer[slot].as_mut()
     }
 
     /// Borrows the oldest value, or returns `None` if the stack is empty.
@@ -100,27 +130,23 @@ impl<T, const N: usize> RingStack<T, N> {
     }
 
     /// Iterates from newest to oldest. Use `.rev()` for oldest first.
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator + FusedIterator {
+    pub fn iter(&self) -> Iter<'_, T> {
         let (newer, older) = self.occupied_ranges();
-        Slots {
+        Iter(Slots {
             newer: self.buffer[newer].iter(),
             older: self.buffer[older].iter(),
-        }
-        .map(|slot| slot.as_ref().unwrap())
+        })
     }
 
     /// Iterates over mutable references from newest to oldest.
     /// Use `.rev()` for oldest first.
-    pub fn iter_mut(
-        &mut self,
-    ) -> impl DoubleEndedIterator<Item = &mut T> + ExactSizeIterator + FusedIterator {
+    pub fn iter_mut(&mut self) -> IterMut<'_, T> {
         let (newer, older) = self.occupied_ranges();
         let (head, tail) = self.buffer.split_at_mut(older.start);
-        Slots {
+        IterMut(Slots {
             newer: head[newer].iter_mut(),
             older: tail.iter_mut(),
-        }
-        .map(|slot| slot.as_mut().unwrap())
+        })
     }
 }
 
@@ -151,6 +177,111 @@ impl<I: DoubleEndedIterator + ExactSizeIterator> DoubleEndedIterator for Slots<I
 
 impl<I: DoubleEndedIterator + ExactSizeIterator> ExactSizeIterator for Slots<I> {}
 impl<I: DoubleEndedIterator + ExactSizeIterator + FusedIterator> FusedIterator for Slots<I> {}
+
+/// Iterates over shared references from newest to oldest.
+pub struct Iter<'a, T>(Slots<std::slice::Iter<'a, Option<T>>>);
+
+impl<'a, T> Iterator for Iter<'a, T> {
+    type Item = &'a T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next()?.as_ref()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl<T> DoubleEndedIterator for Iter<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()?.as_ref()
+    }
+}
+
+impl<T> ExactSizeIterator for Iter<'_, T> {}
+impl<T> FusedIterator for Iter<'_, T> {}
+
+impl<'a, T, const N: usize> IntoIterator for &'a RingStack<T, N> {
+    type Item = &'a T;
+    type IntoIter = Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// Iterates over mutable references from newest to oldest.
+pub struct IterMut<'a, T>(Slots<std::slice::IterMut<'a, Option<T>>>);
+
+impl<'a, T> Iterator for IterMut<'a, T> {
+    type Item = &'a mut T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next()?.as_mut()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl<T> DoubleEndedIterator for IterMut<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()?.as_mut()
+    }
+}
+
+impl<T> ExactSizeIterator for IterMut<'_, T> {}
+impl<T> FusedIterator for IterMut<'_, T> {}
+
+impl<'a, T, const N: usize> IntoIterator for &'a mut RingStack<T, N> {
+    type Item = &'a mut T;
+    type IntoIter = IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+/// Moves values out of a stack from newest to oldest.
+/// Dropping the iterator drops any remaining values.
+pub struct IntoIter<T, const N: usize>(RingStack<T, N>);
+
+impl<T, const N: usize> Iterator for IntoIter<T, N> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<T> {
+        self.0.pop()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.0.len();
+        (len, Some(len))
+    }
+}
+
+impl<T, const N: usize> DoubleEndedIterator for IntoIter<T, N> {
+    fn next_back(&mut self) -> Option<T> {
+        let stack = &mut self.0;
+        let oldest = stack.len.checked_sub(1)?;
+        let slot = stack.physical_index(oldest)?;
+        stack.len -= 1;
+        stack.buffer[slot].take()
+    }
+}
+
+impl<T, const N: usize> ExactSizeIterator for IntoIter<T, N> {}
+impl<T, const N: usize> FusedIterator for IntoIter<T, N> {}
+
+impl<T, const N: usize> IntoIterator for RingStack<T, N> {
+    type Item = T;
+    type IntoIter = IntoIter<T, N>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        IntoIter(self)
+    }
+}
 
 impl<T, const N: usize> Extend<T> for RingStack<T, N> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
@@ -192,10 +323,8 @@ impl<T, const N: usize> Index<usize> for RingStack<T, N> {
 
 impl<T, const N: usize> IndexMut<usize> for RingStack<T, N> {
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        let slot = self
-            .physical_index(index)
-            .expect("Specified index is out of bounds.");
-        self.buffer[slot].as_mut().unwrap()
+        self.get_mut(index)
+            .expect("Specified index is out of bounds.")
     }
 }
 

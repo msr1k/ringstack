@@ -57,7 +57,7 @@ v0.3.0 では容量 0 でも構築できたが、空のバッファを参照す�
 - [x] [`push()`](src/lib.rs#L38-L45) の `-> ()` を省き、一時値との `swap` を直接代入に置き換える。押し出された値を返す場合は `Option::replace` を使う。
 - [x] 容量 0 を除外したうえで、次の位置を `(self.index + 1) % N`、長さを `(self.len + 1).min(N)` で表す案を検討する。
 - [x] [`pop()`](src/lib.rs#L48-L57) は `let value = self.buffer[self.index].take()?;` で空なら即座に返す。値がある場合だけ位置を一つ戻し、長さを減らす。
-- [x] [`get()`](src/lib.rs#L74-L86) と [`Index`、`IndexMut`](src/lib.rs#L185-L200) の境界判定を `index < self.len` に統一し、物理位置の計算を共通化する。`Index` の余分な参照を除く。
+- [x] [`get()`](src/lib.rs#L96-L116) と [`Index`、`IndexMut`](src/lib.rs#L316-L329) の境界判定を `index < self.len` に統一し、物理位置の計算を共通化する。`Index` の余分な参照を除く。
 - [x] [Cargo.toml](Cargo.toml) の `keyword` を `keywords` に修正する。候補は `["ringbuffer", "stack", "circular-buffer", "history"]`。分類に `categories = ["data-structures"]` を追加する。
 - [x] `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`、`cargo test --release` を実行し、Cargo の manifest 警告も解消したことを確認する。
 
@@ -72,7 +72,7 @@ v0.3.0 では `cargo test --offline` でユニットテスト 8 件とドキュ�
 - [x] 複数周の上書き、空の状態での連続 `pop`、その後の再利用を検証する。
 - [x] `Drop` の呼び出し回数を記録し、上書き、取り出し、繰り返しの `pop` で空にする操作、スタック破棄を通じて各値が一度だけ破棄されることを確認する。
 - [x] `Clone` を実装しない型でも基本操作ができることを確認する。
-- [x] [内部配置を検査するテスト](src/lib.rs#L202) を公開 API 中心に整理する。より長い操作列は参照実装とのプロパティテストで補う。
+- [x] [内部配置を検査するテスト](src/lib.rs#L331) を公開 API 中心に整理する。より長い操作列は参照実装とのプロパティテストで補う。
 
 ### README と Rustdoc を整える
 
@@ -128,14 +128,14 @@ for value in [1.0; 101] {
 
 ### 優先度高 — 状態確認と可変アクセス
 
-- [ ] `is_full()` と `capacity()` で満杯かどうかと最大件数 N を取得できるようにする。
-- [ ] `clear()` で全要素を破棄し、バッファを再利用できるようにする。
-- [ ] `get_mut()` と `peek_mut()` を追加する。範囲外または空なら `None` を返す。`Index` と `IndexMut` は `get` と `get_mut` に委譲する。
-- [ ] `IntoIterator` を実装し、`for value in &history` と `for value in &mut history` で最新順に走査できるようにする。所有権を移す場合の挙動も決める。
+- [x] `is_full()` と `capacity()` で満杯かどうかと最大件数 N を取得できるようにする。容量 0 は空かつ満杯とする。
+- [x] `clear()` で全要素を破棄し、バッファを再利用できるようにする。
+- [x] `get_mut()` と `peek_mut()` を追加する。範囲外または空なら `None` を返す。`Index` と `IndexMut` は `get` と `get_mut` に委譲する。
+- [x] `IntoIterator` を実装し、`for value in &history` と `for value in &mut history` で最新順に走査できるようにする。`for value in history` も最新順に値を取り出し、イテレータの破棄時に残りの値を破棄する。
 
 ### 反復と標準トレイト
 
-現行の [`iter()` と `iter_mut()`](src/lib.rs#L103-L124) はバッファを二つのスライスに分け、各スライスを逆順につなぐ。要素ごとの剰余演算を避けつつ、安全な Rust で可変参照も返せる。この利点を維持する。
+現行の [`iter()` と `iter_mut()`](src/lib.rs#L133-L150) はバッファを二つのスライスに分け、各スライスを逆順につなぐ。要素ごとの剰余演算を避けつつ、安全な Rust で可変参照も返せる。この利点を維持する。
 
 - [x] `DoubleEndedIterator` を提供し、`history.iter().rev()` で最古から表示・再生できるようにする。未使用スロットを除いた範囲を先に確定し、前後から交互に取得する場合もテストする。
 - [x] `ExactSizeIterator` で残り件数を取得できるようにする。`FusedIterator` で終了後は常に `None` を返すことを保証する。
