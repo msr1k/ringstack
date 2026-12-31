@@ -2,6 +2,35 @@ use ringstack::RingStack;
 use std::collections::VecDeque;
 
 #[test]
+fn push_overwrite_returns_the_oldest_value() {
+    let mut stack = RingStack::<i32, 2>::new();
+    assert_eq!(stack.push_overwrite(10), None);
+    assert_eq!(stack.push_overwrite(20), None);
+    assert_eq!(stack.push_overwrite(30), Some(10));
+    assert!(stack.iter().copied().eq([30, 20]));
+
+    assert_eq!(stack.pop(), Some(30));
+    assert_eq!(stack.push_overwrite(40), None);
+    assert_eq!(stack.push_overwrite(50), Some(20));
+    assert!(stack.iter().copied().eq([50, 40]));
+}
+
+#[test]
+fn push_overwrite_returns_input_at_zero_capacity() {
+    let mut stack = RingStack::<String, 0>::new();
+    let returned = stack.push_overwrite(String::from("hello"));
+    assert_eq!(returned.as_deref(), Some("hello"));
+    assert!(stack.is_empty());
+}
+
+#[test]
+fn push_still_works_in_for_each() {
+    let mut stack = RingStack::<i32, 1>::new();
+    [10, 20].into_iter().for_each(|value| stack.push(value));
+    assert_eq!(stack.push_overwrite(30), Some(20));
+}
+
+#[test]
 fn zero_capacity_stays_empty() {
     // Even the first peek used to panic because there was no slot at index 0.
     let mut stack = RingStack::<i32, 0>::new();

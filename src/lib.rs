@@ -33,13 +33,22 @@ impl<T, const N: usize> RingStack<T, N> {
     /// Adds a value, dropping the oldest value if the stack is full.
     ///
     /// If `N` is zero, this immediately drops the incoming value.
+    /// Use [`push_overwrite`](Self::push_overwrite) to recover the value instead.
     pub fn push(&mut self, val: T) {
+        self.push_overwrite(val);
+    }
+
+    /// Adds a value and returns the oldest value if the stack was full.
+    ///
+    /// Returns `None` if there was room. If `N` is zero, the stack stays
+    /// empty and this returns the incoming value as `Some(value)`.
+    pub fn push_overwrite(&mut self, value: T) -> Option<T> {
         if N == 0 {
-            return;
+            return Some(value);
         }
         self.index = (self.index + 1) % N;
         self.len = (self.len + 1).min(N);
-        self.buffer[self.index] = Some(val);
+        self.buffer[self.index].replace(value)
     }
 
     /// Removes and returns the newest value, or `None` if the stack is empty.

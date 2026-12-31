@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added `push_overwrite()` to return the oldest value when the stack is full.
+  At zero capacity it returns the incoming value.
+
 ## 0.3.1
 
 - Zero-capacity stacks now stay empty across all operations.

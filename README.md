@@ -1,7 +1,8 @@
 # ringstack
 
 `RingStack<T, N>` keeps the last N values in a fixed-capacity stack.
-Pushing onto a full stack drops the oldest value. Index 0 always refers
+When the stack is full, `push()` drops the oldest value and
+`push_overwrite()` returns it. Index 0 always refers
 to the newest value when the stack is nonempty.
 
 ## Example
@@ -28,11 +29,31 @@ ten frames ago. Both `iter()` and `iter_mut()` visit values newest first.
 With a `VecDeque`, you would check the limit and call `pop_back()` before
 `push_front()` when full. `RingStack` enforces the limit on every push.
 
+## Moving average
+
+When a new sample displaces the oldest one, subtract the returned sample
+from the running sum. If there is room, `push_overwrite()` returns `None`.
+
+```rust
+use ringstack::RingStack;
+
+let mut samples = RingStack::<f64, 2>::new();
+let mut sum = 0.0;
+for (value, expected) in [(10.0, 10.0), (20.0, 15.0), (30.0, 25.0)] {
+    sum += value;
+    if let Some(old) = samples.push_overwrite(value) {
+        sum -= old;
+    }
+    assert_eq!(sum / samples.len() as f64, expected);
+}
+```
+
 ## Capacity and cost
 
 - `new()` initializes N slots in a heap-backed buffer in O(N) time.
-  At capacity zero, pushes immediately drop their inputs and the stack stays empty.
-- `push()`, `pop()`, `peek()`, `get()` and indexing take O(1) time,
+  At capacity zero, the stack stays empty. `push()` drops the input immediately
+  and `push_overwrite(value)` returns `Some(value)`.
+- `push()`, `push_overwrite()`, `pop()`, `peek()`, `get()` and indexing take O(1) time,
   excluding the cost of dropping a value. Pushes and pops never reallocate
   the buffer. Cloning the stack creates a separate buffer.
 - Iterating over all stored values takes O(len) time.
