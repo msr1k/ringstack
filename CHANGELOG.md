@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `iter()` and `iter_mut()` support reverse traversal, report the exact
+  remaining length and stay exhausted after returning `None`.
+- Added `oldest()`, `FromIterator` and `Extend`. Stacks now support
+  `PartialEq` and `Eq` based on the stored history.
+
 - **Breaking change.** `push(value)` now returns `Option<T>`. It returns
   `None` when there is room, `Some(oldest)` when full, and `Some(value)`
   at zero capacity. Calls like `stack.push(value);` still work.
