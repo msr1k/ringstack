@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Added `push_overwrite()` to return the oldest value when the stack is full.
-  At zero capacity it returns the incoming value.
+- **Breaking change.** `push(value)` now returns `Option<T>`. It returns
+  `None` when there is room, `Some(oldest)` when full, and `Some(value)`
+  at zero capacity. Calls like `stack.push(value);` still work.
+  If a closure must return `()`, change `for_each(|v| stack.push(v))`
+  to `for_each(|v| { stack.push(v); })`.
 
 ## 0.3.1
 

@@ -2,32 +2,25 @@ use ringstack::RingStack;
 use std::collections::VecDeque;
 
 #[test]
-fn push_overwrite_returns_the_oldest_value() {
+fn push_returns_the_oldest_value() {
     let mut stack = RingStack::<i32, 2>::new();
-    assert_eq!(stack.push_overwrite(10), None);
-    assert_eq!(stack.push_overwrite(20), None);
-    assert_eq!(stack.push_overwrite(30), Some(10));
+    assert_eq!(stack.push(10), None);
+    assert_eq!(stack.push(20), None);
+    assert_eq!(stack.push(30), Some(10));
     assert!(stack.iter().copied().eq([30, 20]));
 
     assert_eq!(stack.pop(), Some(30));
-    assert_eq!(stack.push_overwrite(40), None);
-    assert_eq!(stack.push_overwrite(50), Some(20));
+    assert_eq!(stack.push(40), None);
+    assert_eq!(stack.push(50), Some(20));
     assert!(stack.iter().copied().eq([50, 40]));
 }
 
 #[test]
-fn push_overwrite_returns_input_at_zero_capacity() {
+fn push_returns_input_at_zero_capacity() {
     let mut stack = RingStack::<String, 0>::new();
-    let returned = stack.push_overwrite(String::from("hello"));
+    let returned = stack.push(String::from("hello"));
     assert_eq!(returned.as_deref(), Some("hello"));
     assert!(stack.is_empty());
-}
-
-#[test]
-fn push_still_works_in_for_each() {
-    let mut stack = RingStack::<i32, 1>::new();
-    [10, 20].into_iter().for_each(|value| stack.push(value));
-    assert_eq!(stack.push_overwrite(30), Some(20));
 }
 
 #[test]
@@ -56,14 +49,21 @@ fn compare_with_deque<const CAPACITY: usize>(operations: &[Operation]) {
     for (step, &operation) in operations.iter().enumerate() {
         match operation {
             Operation::Push(value) => {
-                stack.push(value);
-
                 // Model the stack with the newest value at the front.
-                // At capacity 2, pushing 30 onto [20, 10] drops 10 and leaves [30, 20].
+                // At capacity 2, pushing 30 onto [20, 10] returns 10 and leaves [30, 20].
                 expected.push_front(value);
-                if expected.len() > CAPACITY {
-                    expected.pop_back();
-                }
+                let evicted = if expected.len() > CAPACITY {
+                    expected.pop_back()
+                } else {
+                    None
+                };
+                assert_eq!(
+                    stack.push(value),
+                    evicted,
+                    "capacity {}, step {}",
+                    CAPACITY,
+                    step
+                );
             }
             Operation::Pop => {
                 assert_eq!(
@@ -127,6 +127,7 @@ fn matches_bounded_deque() {
             })
             .collect();
 
+        compare_with_deque::<0>(&operations);
         compare_with_deque::<1>(&operations);
         compare_with_deque::<2>(&operations);
         compare_with_deque::<3>(&operations);
@@ -179,9 +180,10 @@ fn drops_each_value_once() {
     stack.push(Value(second));
     assert_eq!(first.get(), 0);
 
-    // Both slots are full. The third push overwrites the first value,
-    // so its Drop implementation increments the first counter from 0 to 1.
-    stack.push(Value(third));
+    // The caller owns the evicted value until it drops it.
+    let oldest = stack.push(Value(third)).unwrap();
+    assert_eq!(first.get(), 0);
+    drop(oldest);
     assert_eq!(first.get(), 1);
     assert_eq!(second.get(), 0);
     assert_eq!(third.get(), 0);
