@@ -4,6 +4,42 @@
 When the stack is full, `push()` returns the oldest value.
 Index 0 always refers to the newest value when the stack is nonempty.
 
+## Choosing storage
+
+Use `RingStack` for small histories and `HeapRingStack` for large ones.
+Both types share the same stack operations.
+
+### Upgrading from 0.4
+
+`RingStack` now stores all N slots inline.
+Large local stacks can overflow the thread stack. For large capacities or
+large elements, replace `RingStack::<T, N>::new()` with
+`HeapRingStack::<T, N>::new()` and update any explicit type annotations.
+`Box::new(RingStack::new())` can still build a large temporary on the stack.
+
+```rust
+use ringstack::RingStack;
+
+const EMPTY: RingStack<u32, 16> = RingStack::new();
+let mut small = EMPTY;
+small.push(1);
+
+#[cfg(feature = "alloc")]
+{
+    use ringstack::HeapRingStack;
+
+    let mut large = HeapRingStack::<u32, 1_000_000>::new();
+    large.push(1);
+    assert_eq!(large.peek(), small.peek());
+}
+```
+
+Both types support `no_std`. The default `alloc` feature provides
+`HeapRingStack` and its equivalent constructor `RingStack::new_heap()`.
+In a `no_std` program, heap storage requires a global allocator. Disable
+default features for a core-only build. The inline layout stays the same
+with either setting.
+
 ## Example
 
 ```rust
@@ -89,7 +125,8 @@ for (value, expected) in [(10.0, 10.0), (20.0, 15.0), (30.0, 25.0)] {
 
 ## Capacity and cost
 
-- `new()` initializes N slots in a heap-backed buffer in O(N) time.
+- `new()` initializes N slots in O(N) time. Only `HeapRingStack` allocates
+  a separate buffer. Moving a `RingStack` can move all N slots.
   `capacity()` returns N and `is_full()` checks whether `len() == N`.
   A zero-capacity stack is both empty and full. Its `push(value)` returns `Some(value)`.
 - `clear()` drops all stored values in O(len) time and retains the buffer for reuse.

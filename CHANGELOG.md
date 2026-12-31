@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Breaking change
+
+`RingStack<T, N>` now stores its buffer inline. Large local instances can
+overflow the thread stack. To keep the buffer on the heap, change
+`RingStack::<T, N>::new()` to `HeapRingStack::<T, N>::new()` and update
+type annotations. The owning iterator for heap storage is `HeapIntoIter`.
+
+### Added
+
+- `RingStack::new()` is a `const fn` and needs no allocator.
+- The default `alloc` feature provides `HeapRingStack` and `RingStack::new_heap()`.
+- The crate supports `no_std`. Use `--no-default-features` for a core-only build.
+
 ## 0.4.0
 
 ### Breaking change
