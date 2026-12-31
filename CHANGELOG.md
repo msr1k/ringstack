@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking change.** `push(value)` now returns `Option<T>`. It returns
+  `None` when there is room, `Some(oldest)` when full, and `Some(value)`
+  at zero capacity. Calls like `stack.push(value);` still work.
+  If a closure must return `()`, change `for_each(|v| stack.push(v))`
+  to `for_each(|v| { stack.push(v); })`.
+
 ## 0.3.1
 
 - Zero-capacity stacks now stay empty across all operations.

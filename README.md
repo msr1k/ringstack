@@ -1,8 +1,8 @@
 # ringstack
 
 `RingStack<T, N>` keeps the last N values in a fixed-capacity stack.
-Pushing onto a full stack drops the oldest value. Index 0 always refers
-to the newest value when the stack is nonempty.
+When the stack is full, `push()` returns the oldest value.
+Index 0 always refers to the newest value when the stack is nonempty.
 
 ## Example
 
@@ -10,9 +10,10 @@ to the newest value when the stack is nonempty.
 use ringstack::RingStack;
 
 let mut history = RingStack::<&str, 3>::new();
-for value in ["A", "B", "C", "D"] {
-    history.push(value);
+for value in ["A", "B", "C"] {
+    assert_eq!(history.push(value), None);
 }
+assert_eq!(history.push("D"), Some("A"));
 assert_eq!(history.len(), 3);
 assert_eq!(history[0], "D");
 assert_eq!(history[1], "C");
@@ -28,10 +29,29 @@ ten frames ago. Both `iter()` and `iter_mut()` visit values newest first.
 With a `VecDeque`, you would check the limit and call `pop_back()` before
 `push_front()` when full. `RingStack` enforces the limit on every push.
 
+## Moving average
+
+When a new sample displaces the oldest one, subtract the returned sample
+from the running sum. If there is room, `push()` returns `None`.
+
+```rust
+use ringstack::RingStack;
+
+let mut samples = RingStack::<f64, 2>::new();
+let mut sum = 0.0;
+for (value, expected) in [(10.0, 10.0), (20.0, 15.0), (30.0, 25.0)] {
+    sum += value;
+    if let Some(old) = samples.push(value) {
+        sum -= old;
+    }
+    assert_eq!(sum / samples.len() as f64, expected);
+}
+```
+
 ## Capacity and cost
 
 - `new()` initializes N slots in a heap-backed buffer in O(N) time.
-  At capacity zero, pushes immediately drop their inputs and the stack stays empty.
+  At capacity zero, the stack stays empty and `push(value)` returns `Some(value)`.
 - `push()`, `pop()`, `peek()`, `get()` and indexing take O(1) time,
   excluding the cost of dropping a value. Pushes and pops never reallocate
   the buffer. Cloning the stack creates a separate buffer.
