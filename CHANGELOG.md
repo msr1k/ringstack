@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added `capacity()`, `is_full()`, `clear()`, `get_mut()` and `peek_mut()`.
+- `for` loops now visit values newest first by shared reference, by mutable
+  reference or by value.
 - `iter()` and `iter_mut()` support reverse traversal, report the exact
   remaining length and stay exhausted after returning `None`.
 - Added `oldest()`, `FromIterator` and `Extend`. Stacks now support

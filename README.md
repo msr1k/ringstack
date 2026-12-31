@@ -49,6 +49,25 @@ assert_eq!(history.oldest(), Some(&10));
 assert!(history.iter().rev().copied().eq([10, 11, 12]));
 ```
 
+## Editing and consuming history
+
+Use `&history` to read values and `&mut history` to edit them in place.
+Iterating over `history` itself moves the values out, newest first.
+Stopping early drops the values left in the iterator when it goes out of scope.
+
+```rust
+use ringstack::RingStack;
+
+let mut history: RingStack<_, 3> = (1..=3).collect();
+assert!(history.is_full());
+*history.peek_mut().unwrap() = 4;
+*history.get_mut(1).unwrap() = 3;
+for value in &mut history {
+    *value *= 2;
+}
+assert!(history.into_iter().eq([8, 6, 2]));
+```
+
 ## Moving average
 
 When a new sample displaces the oldest one, subtract the returned sample
@@ -71,12 +90,15 @@ for (value, expected) in [(10.0, 10.0), (20.0, 15.0), (30.0, 25.0)] {
 ## Capacity and cost
 
 - `new()` initializes N slots in a heap-backed buffer in O(N) time.
-  At capacity zero, the stack stays empty and `push(value)` returns `Some(value)`.
+  `capacity()` returns N and `is_full()` checks whether `len() == N`.
+  A zero-capacity stack is both empty and full. Its `push(value)` returns `Some(value)`.
+- `clear()` drops all stored values in O(len) time and retains the buffer for reuse.
 - `push()`, `pop()`, `peek()`, `oldest()`, `get()` and indexing take O(1) time,
   excluding the cost of dropping a value. Pushes and pops never reallocate
   the buffer. Cloning the stack creates a separate buffer.
 - Iterating over all stored values takes O(len) time.
-- `get(i)` returns `None` when `i >= len()`. Indexing with `[i]` then panics.
+- `get(i)` and `get_mut(i)` return `None` when `i >= len()`. Indexing with `[i]` then panics.
+  `peek_mut()` returns `None` when the stack is empty.
 
 Requires Rust 1.57 or later. No external dependencies.
 
