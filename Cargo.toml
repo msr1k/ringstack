@@ -1,6 +1,6 @@
 [package]
 name = "ringstack"
-version = "0.3.1"
+version = "0.4.0"
 rust-version = "1.57"
 edition = "2021"
 authors = ["msr1k <msr0210@gmail.com>"]
