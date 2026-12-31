@@ -1,24 +1,65 @@
-# 格納方式の選び方
+# Choosing a storage type
 
-小さな履歴やアロケータのない環境では `RingStack<T, N>` を使う。大容量の履歴や大きな要素には `HeapRingStack<T, N>` を使う。今回の測定から、一方が常に高速とは判断できない。
+Use `RingStack<T, N>` for short histories or when you have no allocator.
+Use `HeapRingStack<T, N>` for large capacities or large elements.
+The benchmarks below show no consistent speed advantage for either type.
 
-## v0.4 からの移行
+## Migrating from v0.4
 
-従来の名前をヒープ版に残して `InlineRingStack` を追加すれば、既存コードのスタック使用量を維持できる。ただし、アロケータのない環境では基本型の `RingStack` が使えなくなる。そこで、どの feature 構成でも `RingStack` に同じ固定長配列を持たせ、ヒープ版を別の型にした。
+**Existing code can compile successfully but overflow the thread stack at runtime.**
+`RingStack` now stores all N slots inline. If you use a large local
+`RingStack` or embed one in a struct, follow the
+[migration example](README.md#upgrading-from-04) to switch to
+`HeapRingStack` when upgrading.
 
-この変更は既存コードがコンパイルできてもスタックオーバーフローを招く可能性がある。大容量のローカル変数や大きな値を含む構造体は、更新前に [README の移行例](README.md#upgrading-from-04) に沿って型とコンストラクタを変更する。値渡しや戻り値で配列全体が移動する場合があり、最適化によるコピーの省略は保証されない。ヒープ版の移動ではバッファを移し替えず、複製時は別のバッファを確保する。
+Passing or returning a `RingStack` by value can move the entire array.
+The compiler may eliminate the copy, but this optimization is not guaranteed.
+Moving a `HeapRingStack` leaves its buffer in place. Cloning a stack with
+nonzero capacity allocates a separate buffer.
 
-## 実装と検証
+Keeping the name `RingStack` for heap storage and adding `InlineRingStack`
+would have preserved stack usage for existing callers. It would also have
+made the primary type unavailable without an allocator. Using the same
+fixed-size array for `RingStack` across all feature configurations keeps
+its layout independent of the `alloc` feature.
 
-- 両型は共通の `Stack<T, B, N>` に対する型エイリアス。コンストラクタで長さ N を確定し、操作はスライスを通して共有する。格納先のフィールドは非公開。
-- インライン版は関連定数 `EMPTY` を使い、`[Self::EMPTY; N]` で初期化する。`T: Copy` は不要。`[const { None }; N]` でも stable では初期化できたが、Rust 1.57.0 では E0658 になった。関連定数だけで同じ API を提供できるため、最低対応版を据え置いた。
-- ヒープ版は `Vec::with_capacity(N)`、`resize_with`、`into_boxed_slice` の順で構築する。`Box<[Option<T>; N]>` への追加の `try_into()` も Rust 1.57.0 で試し、変換前後のポインタが一致した。固定長への再変換は不要で、スライスのまま複製すれば N 要素の一時配列を避けられるため `Box<[Option<T>]>` を採用した。
-- [共通テスト](tests/common/history.rs) を両型に適用した。[大容量のテスト](tests/history.rs) では 256 KiB のスレッドで容量 1,000,000 のヒープ版を両コンストラクタから構築・複製し、デバッグとリリースの両方で確認した。
-- `thumbv7em-none-eabi` 向けに、既定設定と `--no-default-features` でライブラリと利用側の `#![no_std]` コードをコンパイルした。実機での動作や個別のアロケータは検証していない。
+## Implementation and verification
 
-## 測定条件
+Both types are aliases for `Stack<T, B, N>`. Each constructor creates a
+buffer of exactly N slots. The buffer is private, and both types share
+the same operations through slices.
 
-[測定コード](tools/storage_bench.rs) をリポジトリのルートから実行する。測定ツールは `std::hint::black_box` が使える stable Rust を使う。ライブラリのビルドにこのツールは不要。
+### Inline storage
+
+The constructor initializes the array with `[Self::EMPTY; N]`. Using the
+associated constant `EMPTY` avoids requiring `T: Copy`. The alternative
+`[const { None }; N]` worked on stable Rust but produced error E0658 on
+Rust 1.57.0. The named constant provides the same API without raising the
+minimum supported Rust version.
+
+### Heap storage
+
+The constructor calls `Vec::with_capacity(N)`, `resize_with`, and
+`into_boxed_slice` in sequence. On Rust 1.57.0, an additional `try_into()`
+conversion to `Box<[Option<T>; N]>` preserved the buffer address in our test.
+We kept `Box<[Option<T>]>` because the constructor already guarantees the
+length and cloning the slice avoids a temporary array of N elements.
+
+### Test coverage
+
+- Both types passed the [shared history tests](tests/common/history.rs).
+- The [large-capacity test](tests/history.rs) used both heap constructors
+  to create and clone stacks with 1,000,000 slots on a thread with a
+  256 KiB stack. It passed in debug and release builds.
+- We cross-compiled the library and a `#![no_std]` client for
+  `thumbv7em-none-eabi` with default features and with `--no-default-features`.
+  We did not test physical hardware or specific allocators.
+
+## Running the benchmark
+
+Run the [benchmark](tools/storage_bench.rs) from the repository root with
+a stable Rust toolchain that supports `std::hint::black_box`. Building
+the library does not require the benchmark tool.
 
 ```sh
 cargo build --release
@@ -26,11 +67,34 @@ rustc --edition=2021 -O tools/storage_bench.rs --extern ringstack=target/release
 target/storage_bench
 ```
 
-Rust 1.95.0、x86_64-apple-darwin、論理 CPU 4 個。スタック 32 MiB の単一スレッドで実行した。各条件で予備測定 1 回の後、実行順を入れ替えながら 7 回測定した。時間は中央値と括弧内に最小値・最大値を示す。測定開始時の 1 分間の負荷平均は 8.72 で、他プロセスとの競合があった。タイマーや最適化抑止のコストも含む。処理ごとの参考値であり、実アプリでの速度差やボトルネックは判定できない。
+## Benchmark conditions and results
 
-- 値は `[u64; 1]` と `[u64; 16]`。本体は `size_of`、ヒープ領域はスロットのサイズと確保容量の積。アロケータの管理領域と一時領域は含めない。
-- 初期化は生成と破棄の合計で、1 回当たりの時間。各回で 131,072 / N 個を生成した。`VecDeque` は容量を予約し、空きスロットを初期化しない。満杯時は末尾を取り出して先頭に追加する。
-- 追加・取り出し・添字・走査は各回 131,072 要素、1 要素当たりの時間。半周ずらして満杯のまま N 件を上書きし、添字と反復で各値の先頭ワードを読み、全件取り出す。再充填は計測外。戻り値と総和の検査に失敗した試行はなかった。
+The benchmark ran on Rust 1.95.0 for `x86_64-apple-darwin` on a machine
+with four logical CPUs. It used one worker thread with a 32 MiB stack.
+Each configuration had one warm-up run and seven timed runs. The order
+of the storage types rotated between runs. Each timing shows the median
+followed by the minimum and maximum in parentheses.
+
+The one-minute load average was 8.72 at the start of the benchmark.
+Other processes competed for CPU time. The timings include timer and
+`black_box` overhead. These measurements cover individual operations
+and cannot establish application-level speed differences or bottlenecks.
+
+- **Memory.** The element types were `[u64; 1]` and `[u64; 16]`. Body size
+  comes from `size_of` and includes any inline slots. Backing storage
+  counts only the separate heap buffer. Each slot holds an `Option<T>`
+  in `HeapRingStack` and a `T` in `VecDeque`. Neither figure includes
+  allocator overhead or temporary storage.
+- **Initialization.** Each run created and dropped 131,072 / N containers.
+  The table reports the combined time per container. `VecDeque` reserves
+  capacity and leaves unused slots uninitialized. When full, the benchmark
+  removes the back element before pushing a new one to the front.
+- **Push, pop, indexing, and traversal.** Each operation processed 131,072
+  elements per run. The table reports time per element. After shifting
+  the starting position by half a turn, the benchmark overwrote N elements
+  in the full buffer. It read the first word of each value by index and
+  again by iteration, then popped all elements. Refilling the buffer was
+  outside the timed region. All return-value and checksum checks passed.
 
 | N | T (B) | `Option<T>` (B) | Storage | Body (B) | Backing (B) | Init + drop (ns) | Push (ns) | Pop (ns) | Index (ns) | Scan (ns/item) |
 |---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|
