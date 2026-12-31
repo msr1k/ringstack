@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
-use std::ops::{Index, IndexMut};
+use std::iter::FusedIterator;
+use std::ops::{Index, IndexMut, Range};
 
 /// A stack that retains the last `N` values, newest first.
 ///
@@ -84,24 +85,96 @@ impl<T, const N: usize> RingStack<T, N> {
         self.buffer[self.physical_index(index)?].as_ref()
     }
 
-    /// Iterates over stored values from newest to oldest.
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        let (a, b) = self.buffer.split_at((self.index + 1).min(N));
-        a.iter()
-            .rev()
-            .chain(b.iter().rev())
-            .map_while(Option::as_ref)
+    /// Borrows the oldest value, or returns `None` if the stack is empty.
+    pub fn oldest(&self) -> Option<&T> {
+        self.iter().next_back()
+    }
+
+    // The newest run ends at the current slot. Any remaining values wrap
+    // around to the end of the buffer.
+    fn occupied_ranges(&self) -> (Range<usize>, Range<usize>) {
+        let end = (self.index + 1).min(N);
+        let newer = end.saturating_sub(self.len)..end;
+        let older_len = self.len - newer.len();
+        (newer, N - older_len..N)
+    }
+
+    /// Iterates from newest to oldest. Use `.rev()` for oldest first.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator + FusedIterator {
+        let (newer, older) = self.occupied_ranges();
+        Slots {
+            newer: self.buffer[newer].iter(),
+            older: self.buffer[older].iter(),
+        }
+        .map(|slot| slot.as_ref().unwrap())
     }
 
     /// Iterates over mutable references from newest to oldest.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
-        let (a, b) = self.buffer.split_at_mut((self.index + 1).min(N));
-        a.iter_mut()
-            .rev()
-            .chain(b.iter_mut().rev())
-            .map_while(Option::as_mut)
+    /// Use `.rev()` for oldest first.
+    pub fn iter_mut(
+        &mut self,
+    ) -> impl DoubleEndedIterator<Item = &mut T> + ExactSizeIterator + FusedIterator {
+        let (newer, older) = self.occupied_ranges();
+        let (head, tail) = self.buffer.split_at_mut(older.start);
+        Slots {
+            newer: head[newer].iter_mut(),
+            older: tail.iter_mut(),
+        }
+        .map(|slot| slot.as_mut().unwrap())
     }
 }
+
+// Both runs belong to one buffer, so their combined length fits in usize.
+struct Slots<I> {
+    newer: I,
+    older: I,
+}
+
+impl<I: DoubleEndedIterator + ExactSizeIterator> Iterator for Slots<I> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.newer.next_back().or_else(|| self.older.next_back())
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.newer.len() + self.older.len();
+        (len, Some(len))
+    }
+}
+
+impl<I: DoubleEndedIterator + ExactSizeIterator> DoubleEndedIterator for Slots<I> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.older.next().or_else(|| self.newer.next())
+    }
+}
+
+impl<I: DoubleEndedIterator + ExactSizeIterator> ExactSizeIterator for Slots<I> {}
+impl<I: DoubleEndedIterator + ExactSizeIterator + FusedIterator> FusedIterator for Slots<I> {}
+
+impl<T, const N: usize> Extend<T> for RingStack<T, N> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        for value in iter {
+            self.push(value);
+        }
+    }
+}
+
+impl<T, const N: usize> FromIterator<T> for RingStack<T, N> {
+    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
+        let mut stack = Self::new();
+        stack.extend(iter);
+        stack
+    }
+}
+
+impl<T: PartialEq, const N: usize> PartialEq for RingStack<T, N> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len && self.iter().eq(other.iter())
+    }
+}
+
+impl<T: Eq, const N: usize> Eq for RingStack<T, N> {}
 
 impl<T, const N: usize> Default for RingStack<T, N> {
     fn default() -> Self {

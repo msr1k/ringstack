@@ -80,6 +80,9 @@ fn compare_with_deque<const CAPACITY: usize>(operations: &[Operation]) {
         assert_eq!(stack.len(), expected.len());
         assert_eq!(stack.is_empty(), expected.is_empty());
         assert_eq!(stack.peek(), expected.front());
+        assert_eq!(stack.oldest(), expected.back());
+        assert_eq!(stack.iter().len(), expected.len());
+        assert!(stack.iter().rev().eq(expected.iter().rev()));
         assert!(
             stack.iter().eq(expected.iter()),
             "capacity {}, step {}, after {:?}: expected {:?}, got {:?}",
@@ -198,4 +201,66 @@ fn drops_each_value_once() {
     stack.push(Value(fourth));
     drop(stack);
     assert!(drop_counts.iter().all(|count| count.get() == 1));
+}
+
+#[test]
+fn both_ends_share_the_remaining_wrapped_history() {
+    fn assert_fused<I: std::iter::FusedIterator>(_: &I) {}
+
+    let mut stack: RingStack<_, 5> = (1..=7).collect();
+    assert_eq!(stack.pop(), Some(7));
+    assert!(stack.iter().rev().copied().eq([3, 4, 5, 6]));
+
+    {
+        let mut iter = stack.iter();
+        assert_fused(&iter);
+        assert_eq!(iter.len(), 4);
+        assert_eq!(iter.next(), Some(&6));
+        assert_eq!(iter.next_back(), Some(&3));
+        assert_eq!(iter.len(), 2);
+        assert_eq!(iter.next(), Some(&5));
+        assert_eq!(iter.next_back(), Some(&4));
+        assert_eq!(iter.len(), 0);
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.next_back(), None);
+        assert_eq!(iter.next(), None);
+    }
+
+    {
+        let mut iter = stack.iter_mut();
+        assert_fused(&iter);
+        let oldest = iter.next_back().unwrap();
+        let newest = iter.next().unwrap();
+        std::mem::swap(oldest, newest);
+        assert_eq!(iter.len(), 2);
+        *iter.next_back().unwrap() += 10;
+        *iter.next().unwrap() += 20;
+        assert_eq!(iter.len(), 0);
+        assert_eq!(iter.next_back(), None);
+        assert_eq!(iter.next(), None);
+    }
+    assert!(stack.iter().copied().eq([3, 25, 14, 6]));
+}
+
+#[test]
+fn collect_and_extend_compare_by_history() {
+    fn assert_eq_trait<T: Eq>(_: &T) {}
+
+    let history: RingStack<_, 3> = (1..=10).collect();
+    assert_eq_trait(&history);
+    assert!(history.iter().copied().eq([10, 9, 8]));
+
+    let mut other = RingStack::new();
+    other.push(8);
+    other.extend([9, 10]);
+    assert_eq!(history, other);
+    assert_ne!(history, [8, 10, 9].into_iter().collect());
+    other.pop();
+    assert_ne!(history, other);
+
+    let mut empty = (1..=3).collect::<RingStack<_, 0>>();
+    empty.extend([4, 5]);
+    assert_eq!(empty, RingStack::new());
+    assert_eq!(empty.iter().len(), 0);
+    assert_eq!(empty.iter_mut().next_back(), None);
 }
